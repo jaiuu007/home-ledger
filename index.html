@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>घर खाता Book</title>
+
+    <!-- FAVICON -->
+    <link rel="icon" type="image/png" sizes="512x512" href="png1.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="png1.png">
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="data:application/manifest+json,{
+        'name': 'Family Ledger',
+        'short_name': 'Ledger',
+        'start_url': '.',
+        'display': 'standalone',
+        'background_color': '#6A0066',
+        'theme_color': '#6A0066',
+        'icons': [{
+            'src': 'png1.png',
+            'sizes': '512x512',
+            'type': 'image/png',
+            'purpose': 'any maskable'
+        }]
+    }">
+
+
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2612722399801075"
+     crossorigin="anonymous"></script>
+
+    <meta name="theme-color" content="#6A0066">
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: system-ui, -apple-system, sans-serif; 
+            background: #6A0066;
+            min-height: 100vh; padding: 1rem; 
+        }
+
+        /* LOGIN PAGE STYLES */
+        .login-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #6A0066 0%, #9D00A8 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 99999;
+            animation: fadeIn 0.5s ease;
+        }
+        .login-screen.hidden {
+            display: none;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .login-box {
+            background: white;
+            border-radius: 20px;
+            padding: 3rem 2rem;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+            animation: slideUp 0.6s ease;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .login-box h1 {
+            color: #6A0066;
+            margin-bottom: 1rem;
+            font-size: 2rem;
+        }
+        .login-box p {
+            color: #666;
+            margin-bottom: 2rem;
+            font-size: 0.95rem;
+        }
+
+        .pin-input {
+            width: 100%;
+            padding: 1.2rem;
+            font-size: 1.8rem;
+            text-align: center;
+            border: 3px solid #ddd;
+            border-radius: 12px;
+            margin-bottom: 1.5rem;
+            letter-spacing: 0.5rem;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        .pin-input:focus {
+            outline: none;
+            border-color: #6A0066;
+            box-shadow: 0 0 0 4px rgba(106, 0, 102, 0.1);
+        }
+        .pin-input.error {
+            border-color: #f44336;
+            animation: shake 0.5s;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+
+        .login-btn {
+            width: 100%;
+            padding: 1.2rem;
+            background: #6A0066;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .login-btn:hover {
+            background: #5A0056;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(106, 0, 102, 0.3);
+        }
+        .login-btn:active {
+            transform: translateY(0);
+        }
+
+        .error-message {
+            color: #f44336;
+            font-size: 0.9rem;
+            margin-top: 1rem;
+            min-height: 20px;
+            font-weight: 500;
+        }
+
+        .lock-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        /* MAIN APP STYLES (existing styles) */
+        .app-container {
+            display: none;
+        }
+        .app-container.active {
+            display: block;
+        }
+
+        .container { max-width: 600px; margin: 0 auto; }
+        h1 { text-align: center; color: #fff; margin-bottom: 2rem; font-size: clamp(1.5rem, 5vw, 2.5rem); text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+
+        .cloud-status {
+            position: fixed; top: 20px; right: 20px; width: 40px; height: 40px;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-size: 1rem; z-index: 10000; cursor: default; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        .cloud-synced { background: #4CAF50; color: white; }
+        .cloud-syncing { background: #FF9800; color: white; animation: pulse 1.5s infinite; }
+        .cloud-error { background: #f44336; color: white; }
+        .cloud-live { background:white; color: white; animation: live-pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+        @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+
+        .edit-form { 
+            background: white; border-radius: 12px; padding: 1.5rem; 
+            margin: 1rem 0; box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            display: none;
+        }
+        .edit-form.active { display: block; }
+        .form-group { margin-bottom: 1rem; position: relative; }
+        label { display: block; margin-bottom: 0.5rem; font-weight: 600; color: #555; }
+        input, select { 
+            width: 100%; padding: 0.75rem; border: 2px solid #ddd; 
+            border-radius: 8px; font-size: 1rem; transition: border-color 0.3s;
+        }
+        input:focus, select:focus { outline: none; border-color: #4CAF50; }
+        input[type="datetime-local"] { font-family: monospace; }
+        .del-confirm { border-color: #f44336 !important; }
+
+        .suggestions {
+            position: absolute; top: 100%; left: 0; right: 0;
+            background: white; border: 2px solid #4CAF50; border-top: none;
+            border-radius: 0 0 8px 8px; max-height: 200px; overflow-y: auto;
+            z-index: 1000; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+        }
+        .suggestion-item {
+            padding: 0.75rem; cursor: pointer; border-bottom: 1px solid #eee;
+            transition: background 0.2s;
+        }
+        .suggestion-item:hover, .suggestion-item.selected { background: #4CAF50; color: white; }
+        .suggestion-item:last-child { border-bottom: none; }
+
+        button { 
+            background: #4CAF50; color: white; border: none; 
+            padding: 1rem 2rem; border-radius: 8px; font-size: 1rem; 
+            cursor: pointer; width: 100%; margin-bottom: 1rem;
+        }
+        button:hover { background: #45a049; }
+        .type-paid { background: #f44336; }
+        .type-paid:hover { background: #da190b; }
+        .save-edit, .cancel-edit, .delete-btn { display: inline-block; width: 31%; margin: 0 1% 1rem 1%; }
+        .cancel-edit { background: #757575; }
+        .cancel-edit:hover { background: #616161; }
+        .delete-btn { background: #f44336; width: 33%; }
+        .delete-btn:hover { background: #d32f2f; }
+        .del-confirmed { background: #d32f2f !important; }
+
+        .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 2rem 0; }
+        .stat-card { 
+            background: white; padding: 1.5rem; border-radius: 12px; 
+            text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .stat-number { font-size: 2rem; font-weight: bold; color: #4CAF50; }
+        .stat-number.paid-amount { color: #f44336; }
+
+        .transactions { background: rgb(245, 247, 191); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.3); margin-top: 1rem; }
+        .trans-header { background: #4CAF50; color: white; padding: 1rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+        .live-indicator { font-size: 0.85rem; opacity: 0.9; }
+        .trans-item { 
+            display: flex; align-items: center; padding: 1rem; border-bottom: 1px solid #eee; 
+            position: relative; cursor: pointer; transition: background 0.2s;
+        }
+        .trans-item:hover { background: #f8f9fa; }
+        .trans-item:last-child { border-bottom: none; }
+        .trans-date { flex: 1; font-size: 0.9rem; color: #383737; }
+        .trans-name { flex: 1.5; font-weight: 500; padding-right: 10px; }
+        .trans-payment { flex: 1; font-size: 0.85rem; color: #383737; padding-right: 10px; }
+        .trans-amount { flex: 1; text-align: right; font-weight: bold; }
+        .received { color: #4CAF50; }
+        .paid { color: #f44336; }
+
+        .pencil-icon {
+            width: 28px; height: 28px; background: #2196F3; 
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-size: 14px; color: white; cursor: pointer; flex-shrink: 0;
+            transition: all 0.2s; box-shadow: 0 2px 6px rgba(33,150,243,0.3);
+            margin-left: 8px;
+        }
+        .pencil-icon:hover { background: #1976D2; transform: scale(1.1); }
+        .pencil-icon.disabled { 
+            background: #ccc; cursor: not-allowed; transform: none; 
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .pencil-icon.disabled:hover { background: #ccc; transform: none; }
+        .edit-count { 
+            font-size: 10px; position: absolute; top: -5px; right: -5px; 
+            background: #f44336; color: white; border-radius: 50%; width: 16px; height: 16px;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        .empty { text-align: center; padding: 2rem; color: #888; }
+
+        @media (max-width: 480px) { 
+            .trans-item { flex-direction: column; gap: 0.5rem; text-align: left; align-items: flex-start; }
+            .trans-amount { text-align: left; }
+            .stats { grid-template-columns: 1fr; }
+            .cloud-status { top: 15px; right: 15px; width: 35px; height: 35px; font-size: 0.9rem; }
+            .pencil-icon { width: 32px; height: 32px; font-size: 16px; }
+            .save-edit, .cancel-edit, .delete-btn { display: block; width: 100%; margin: 0.25rem 0; }
+            .login-box { padding: 2rem 1.5rem; }
+            .pin-input { font-size: 1.5rem; letter-spacing: 0.3rem; }
+        }
+    </style>
+</head>
+<body>
+    <!-- LOGIN SCREEN -->
+    <div class="login-screen" id="loginScreen">
+        <div class="login-box">
+            <div class="lock-icon">🔒</div>
+            <h1>घर खाता Book</h1>
+            <p>Enter PIN to access</p>
+            <input 
+                type="number" 
+                inputmode="numeric"
+                pattern="[0-9]*"
+                class="pin-input" 
+                id="pinInput" 
+                placeholder="••••" 
+                maxlength="4"
+                autocomplete="off"
+            >
+            <button class="login-btn" onclick="checkPassword()">🔓 Unlock</button>
+            <div class="error-message" id="errorMessage"></div>
+        </div>
+    </div>
+
+    <!-- MAIN APP CONTAINER -->
+    <div class="app-container" id="appContainer">
+        <div class="container">
+            <h1>💰घर खाता Book💰</h1>
+
+            <div class="cloud-status cloud-live" id="cloudStatus" title="Realtime sync active">🍏</div>
+
+            <div class="stats">
+                <div class="stat-card">
+                    <div class="stat-number" id="totalReceived">₹0</div>
+                    <div>Total Received</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number paid-amount" id="totalPaid">₹0</div>
+                    <div>Total Paid</div>
+                </div>
+            </div>
+
+            <!-- Edit Form -->
+            <div class="edit-form" id="editForm">
+                <h3>Edit Transaction</h3>
+                <div class="form-group">
+                    <label>Type</label>
+                    <select id="editType">
+                        <option value="received">लिए (+)</option>
+                        <option value="paid">दिए (-)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount (₹)</label>
+                    <input type="number" id="editAmount" min="0" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Recipient</label>
+                    <input type="text" id="editRecipient" autocomplete="off">
+                    <div class="suggestions" id="editSuggestions"></div>
+                </div>
+                <div class="form-group">
+                    <label>Payment Type</label>
+                    <select id="editPaymentType">
+                        <option value="Cash">Cash</option>
+                        <option value="Online">Online</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date & Time</label>
+                    <input type="datetime-local" id="editDateTime">
+                </div>
+                <div class="form-group" id="deleteConfirmSection" style="display: none;">
+                    <label>Type "DEL" to confirm deletion</label>
+                    <input type="text" id="deleteConfirmInput" class="del-confirm" placeholder="DEL" maxlength="3">
+                </div>
+                <button class="save-edit" onclick="saveEdit()">💾 Save</button>
+                <button class="cancel-edit" onclick="cancelEdit()">❌ Cancel</button>
+                <button class="delete-btn" id="deleteBtn" onclick="toggleDeleteConfirm()">🗑️ Delete</button>
+            </div>
+
+            <!-- Add Form -->
+            <div class="form-group">
+                <label style="color: #fff;">लिए/दिए</label>
+                <select id="type">
+                    <option value="received">लिए (+)</option>
+                    <option value="paid">दिए (-)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label style="color: #fff;">Amount (₹)</label>
+                <input type="number" id="amount" placeholder="1000" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label style="color: #fff;">किस को दिए/किस से लिए </label>
+                <input type="text" id="recipient" placeholder="Click to see suggestions" autocomplete="off">
+                <div class="suggestions" id="suggestions"></div>
+            </div>
+            <div class="form-group">
+                <label style="color: #fff;">Payment Type</label>
+                <select id="paymentType">
+                    <option value="Cash">Cash</option>
+                    <option value="Online">Online</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label style="color: #fff;">Date & Time</label>
+                <input type="datetime-local" id="dateTime">
+            </div>
+            <button onclick="addTransaction()">➕ Add Transaction</button>
+
+            <div class="transactions">
+                <div class="trans-header">
+                    <span>📋 Recent Transactions</span>
+                    <span class="live-indicator">🍏 Live</span>
+                </div>
+                <div id="transactionList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============== PASSWORD/LOGIN LOGIC ==============
+        const VALID_PINS = ['1975', '1978', '2001', '2004'];
+        let isAuthenticated = false; // In-memory flag only, NOT stored
+
+        // ALWAYS show login screen on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            // Force logout - clear any stored data
+            sessionStorage.removeItem('ledger_authenticated');
+            localStorage.removeItem('ledger_authenticated');
+
+            // Show login screen
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('appContainer').classList.remove('active');
+
+            // Auto-focus on PIN input
+            setTimeout(() => {
+                document.getElementById('pinInput').focus();
+            }, 300);
+        });
+
+        // Clear authentication when tab/browser closes or navigates away
+        window.addEventListener('beforeunload', () => {
+            sessionStorage.removeItem('ledger_authenticated');
+            localStorage.removeItem('ledger_authenticated');
+            isAuthenticated = false;
+        });
+
+        // Also clear on page hide (mobile browsers)
+        window.addEventListener('pagehide', () => {
+            sessionStorage.removeItem('ledger_authenticated');
+            localStorage.removeItem('ledger_authenticated');
+            isAuthenticated = false;
+        });
+
+        // Clear on visibility change (tab switch on mobile)
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                // Tab is hidden/backgrounded - logout
+                sessionStorage.removeItem('ledger_authenticated');
+                localStorage.removeItem('ledger_authenticated');
+                isAuthenticated = false;
+            }
+        });
+
+        // Allow Enter key to submit
+        document.getElementById('pinInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                checkPassword();
+            }
+        });
+
+        // Limit to 4 digits
+        document.getElementById('pinInput').addEventListener('input', (e) => {
+            if (e.target.value.length > 4) {
+                e.target.value = e.target.value.slice(0, 4);
+            }
+        });
+
+        function checkPassword() {
+            const pinInput = document.getElementById('pinInput');
+            const pin = pinInput.value.trim();
+            const errorMsg = document.getElementById('errorMessage');
+
+            if (VALID_PINS.includes(pin)) {
+                // Correct PIN
+                isAuthenticated = true;
+                errorMsg.textContent = '';
+                pinInput.classList.remove('error');
+                showApp();
+            } else {
+                // Wrong PIN
+                errorMsg.textContent = '❌ Invalid PIN. Try again.';
+                pinInput.classList.add('error');
+                pinInput.value = '';
+                pinInput.focus();
+
+                // Remove error styling after animation
+                setTimeout(() => {
+                    pinInput.classList.remove('error');
+                }, 500);
+            }
+        }
+
+        function showApp() {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('appContainer').classList.add('active');
+            // Initialize the main app
+            initializeApp();
+        }
+
+        // ============== FIREBASE & MAIN APP LOGIC ==============
+        const firebaseConfig = {
+            apiKey: "AIzaSyAWV78s0KMFCCSy8VTDf8P8Vjz1MYzoSfQ",
+            authDomain: "ledger-for-home.firebaseapp.com",
+            projectId: "ledger-for-home",
+            storageBucket: "ledger-for-home.firebasestorage.app",
+            messagingSenderId: "729078134966",
+            appId: "1:729078134966:web:9fdbd6d47f787b53c1ce17"
+        };
+
+        let firebaseInitialized = false;
+        let db;
+        const FAMILY_LEDGER_ID = 'family_ledger_001';
+        let transactions = [];
+        let editingId = null;
+        let deleteConfirmMode = false;
+        let isUpdatingFromFirestore = false;
+
+        function initializeApp() {
+            if (firebaseInitialized) return;
+
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+            firebaseInitialized = true;
+
+            setDefaultDateTime();
+            initialLoad().then(() => {
+                setupRealtimeListener();
+            });
+
+            // Event listeners
+            document.getElementById('recipient').addEventListener('input', (e) => showSuggestions(e.target, document.getElementById('suggestions')));
+            document.getElementById('recipient').addEventListener('focus', (e) => {
+                if (e.target.value.trim()) showSuggestions(e.target, document.getElementById('suggestions'));
+            });
+            document.getElementById('recipient').addEventListener('blur', () => {
+                setTimeout(() => document.getElementById('suggestions').style.display = 'none', 200);
+            });
+
+            document.getElementById('editRecipient').addEventListener('input', (e) => showSuggestions(e.target, document.getElementById('editSuggestions')));
+            document.getElementById('editRecipient').addEventListener('focus', (e) => {
+                if (e.target.value.trim()) showSuggestions(e.target, document.getElementById('editSuggestions'));
+            });
+            document.getElementById('editRecipient').addEventListener('blur', () => {
+                setTimeout(() => document.getElementById('editSuggestions').style.display = 'none', 200);
+            });
+        }
+
+        function setDefaultDateTime() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('dateTime').value = `${year}-${month}-${day}T${hours}:${minutes}`;
+        }
+
+        function updateCloudStatus(status) {
+            const el = document.getElementById('cloudStatus');
+            const statusMap = {
+                'live': { class: 'cloud-live', icon: '🍏', title: 'Live sync active' },
+                'synced': { class: 'cloud-synced', icon: '☁️', title: 'Synced' },
+                'syncing': { class: 'cloud-syncing', icon: '⏳', title: 'Syncing...' },
+                'error': { class: 'cloud-error', icon: '⚠️', title: 'Sync error' }
+            };
+            const config = statusMap[status] || statusMap['error'];
+            el.className = `cloud-status ${config.class}`;
+            el.innerHTML = config.icon;
+            el.title = config.title;
+        }
+
+        async function syncToCloud() {
+            if (isUpdatingFromFirestore) return;
+            updateCloudStatus('syncing');
+            try {
+                await db.collection('ledgers').doc(FAMILY_LEDGER_ID).set({
+                    transactions: transactions,
+                    lastSync: firebase.firestore.FieldValue.serverTimestamp(),
+                    device: navigator.userAgent.slice(0, 50)
+                });
+                setTimeout(() => updateCloudStatus('live'), 500);
+            } catch (error) {
+                console.error('Cloud sync failed:', error);
+                updateCloudStatus('error');
+            }
+        }
+
+        function setupRealtimeListener() {
+            db.collection('ledgers').doc(FAMILY_LEDGER_ID).onSnapshot((doc) => {
+                if (doc.exists && doc.data().transactions) {
+                    isUpdatingFromFirestore = true;
+                    transactions = doc.data().transactions.map(t => ({
+                        ...t, 
+                        editCount: t.editCount || 0,
+                        paymentType: t.paymentType || 'Cash',
+                        fullDateTime: t.fullDateTime || new Date().toISOString()
+                    }));
+                    localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
+                    render();
+                    updateCloudStatus('live');
+                    isUpdatingFromFirestore = false;
+                }
+            }, (error) => {
+                console.error('Realtime listener error:', error);
+                updateCloudStatus('error');
+            });
+        }
+
+        async function initialLoad() {
+            try {
+                const doc = await db.collection('ledgers').doc(FAMILY_LEDGER_ID).get();
+                if (doc.exists && doc.data().transactions) {
+                    transactions = doc.data().transactions.map(t => ({
+                        ...t, 
+                        editCount: t.editCount || 0,
+                        paymentType: t.paymentType || 'Cash',
+                        fullDateTime: t.fullDateTime || new Date().toISOString()
+                    }));
+                    localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
+                } else {
+                    const localData = localStorage.getItem('ledgerTransactions');
+                    if (localData) {
+                        transactions = JSON.parse(localData);
+                        await syncToCloud();
+                    }
+                }
+                render();
+                updateCloudStatus('live');
+            } catch (error) {
+                console.error('Initial load failed:', error);
+                const localData = localStorage.getItem('ledgerTransactions');
+                if (localData) {
+                    transactions = JSON.parse(localData);
+                    render();
+                }
+                updateCloudStatus('error');
+            }
+        }
+
+        function toggleDeleteConfirm() {
+            if (deleteConfirmMode) {
+                const confirmInput = document.getElementById('deleteConfirmInput').value.trim().toUpperCase();
+                if (confirmInput === 'DEL') {
+                    deleteTransaction();
+                } else {
+                    alert('Type "DEL" exactly to confirm deletion');
+                }
+            } else {
+                deleteConfirmMode = true;
+                document.getElementById('deleteConfirmSection').style.display = 'block';
+                document.getElementById('deleteBtn').textContent = '✅ Confirm Delete';
+                document.getElementById('deleteBtn').classList.add('del-confirmed');
+                document.getElementById('deleteConfirmInput').focus();
+            }
+        }
+
+        function deleteTransaction() {
+            transactions = transactions.filter(t => t.id !== editingId);
+            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
+            render();
+            syncToCloud();
+            cancelEdit();
+        }
+
+        function startEdit(id) {
+            const trans = transactions.find(t => t.id === id);
+            if (!trans || trans.editCount >= 3) return;
+            editingId = id;
+            deleteConfirmMode = false;
+            document.getElementById('editType').value = trans.type;
+            document.getElementById('editAmount').value = trans.amount;
+            document.getElementById('editRecipient').value = trans.recipient;
+            document.getElementById('editPaymentType').value = trans.paymentType;
+            document.getElementById('editDateTime').value = trans.fullDateTime.slice(0, 16);
+            document.getElementById('editForm').classList.add('active');
+            document.getElementById('deleteConfirmSection').style.display = 'none';
+            document.getElementById('deleteBtn').textContent = '🗑️ Delete';
+            document.getElementById('deleteBtn').classList.remove('del-confirmed');
+            document.getElementById('editForm').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function saveEdit() {
+            if (deleteConfirmMode) return;
+            if (!editingId) return;
+            const trans = transactions.find(t => t.id === editingId);
+            if (!trans || trans.editCount >= 3) return;
+            const newAmount = parseFloat(document.getElementById('editAmount').value);
+            const newRecipient = document.getElementById('editRecipient').value.trim();
+            const newPaymentType = document.getElementById('editPaymentType').value;
+            const newDateTime = document.getElementById('editDateTime').value;
+            if (!newAmount || newAmount <= 0 || !newRecipient || !newDateTime) {
+                alert('Please fill all fields correctly');
+                return;
+            }
+            trans.type = document.getElementById('editType').value;
+            trans.amount = newAmount;
+            trans.recipient = newRecipient;
+            trans.paymentType = newPaymentType;
+            trans.fullDateTime = newDateTime;
+            trans.date = new Date(newDateTime).toLocaleDateString('en-IN');
+            trans.editCount = (trans.editCount || 0) + 1;
+            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
+            render();
+            syncToCloud();
+            cancelEdit();
+        }
+
+        function cancelEdit() {
+            editingId = null;
+            deleteConfirmMode = false;
+            document.getElementById('editForm').classList.remove('active');
+            document.getElementById('deleteConfirmSection').style.display = 'none';
+            document.getElementById('deleteBtn').textContent = '🗑️ Delete';
+            document.getElementById('deleteBtn').classList.remove('del-confirmed');
+        }
+
+        async function addTransaction() {
+            const type = document.getElementById('type').value;
+            const amount = parseFloat(document.getElementById('amount').value);
+            const recipient = document.getElementById('recipient').value.trim();
+            const paymentType = document.getElementById('paymentType').value;
+            const dateTime = document.getElementById('dateTime').value;
+            if (!amount || amount <= 0 || !recipient || !dateTime) {
+                alert('Please fill all fields correctly');
+                return;
+            }
+            const transaction = {
+                id: Date.now(),
+                type, amount, recipient, paymentType, 
+                fullDateTime: dateTime,
+                date: new Date(dateTime).toLocaleDateString('en-IN'),
+                editCount: 0
+            };
+            transactions.unshift(transaction);
+            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
+            render();
+            await syncToCloud();
+            document.getElementById('amount').value = '';
+            document.getElementById('recipient').value = '';
+            document.getElementById('paymentType').value = 'Cash';
+            setDefaultDateTime();
+            document.getElementById('suggestions').style.display = 'none';
+        }
+
+        function getUniqueRecipients() {
+            return Array.from(new Set(transactions.map(t => t.recipient)));
+        }
+
+        function showSuggestions(input, suggestionsEl) {
+            const value = input.value.toLowerCase().trim();
+            if (value.length < 1) {
+                suggestionsEl.style.display = 'none';
+                return;
+            }
+            const matches = getUniqueRecipients()
+                .filter(name => name.toLowerCase().includes(value))
+                .slice(0, 5);
+            if (matches.length === 0) {
+                suggestionsEl.style.display = 'none';
+                return;
+            }
+            suggestionsEl.innerHTML = matches.map(name => 
+                `<div class="suggestion-item" onclick="selectRecipient('${name.replace(/'/g, "\\'")}')">${name}</div>`
+            ).join('');
+            suggestionsEl.style.display = 'block';
+        }
+
+        function selectRecipient(name) {
+            const activeInput = document.activeElement;
+            if (activeInput.id === 'editRecipient') {
+                document.getElementById('editRecipient').value = name;
+                document.getElementById('editSuggestions').style.display = 'none';
+            } else {
+                document.getElementById('recipient').value = name;
+                document.getElementById('suggestions').style.display = 'none';
+            }
+        }
+
+        function render() {
+            updateStats();
+            const list = document.getElementById('transactionList');
+            if (transactions.length === 0) {
+                list.innerHTML = '<div class="empty">No transactions yet. Add one above!</div>';
+                return;
+            }
+            list.innerHTML = transactions.map(t => `
+                <div class="trans-item">
+                    <div class="trans-date">${t.date}</div>
+                    <div class="trans-name">${t.recipient}</div>
+                    <div class="trans-payment">${t.paymentType}</div>
+                    <div class="trans-amount ${t.type}">${t.type === 'received' ? '+' : '-'}₹${t.amount.toLocaleString()}</div>
+                    ${t.editCount < 3 ? 
+                        `<div class="pencil-icon" onclick="event.stopPropagation(); startEdit(${t.id})" title="Edit (${3-t.editCount} left)">✏️
+                            ${t.editCount > 0 ? `<div class="edit-count">${t.editCount}</div>` : ''}
+                        </div>` : 
+                        `<div class="pencil-icon disabled" title="Max 3 edits reached">🔒</div>`
+                    }
+                </div>
+            `).join('');
+        }
+
+        function updateStats() {
+            const received = transactions.filter(t => t.type === 'received').reduce((sum, t) => sum + t.amount, 0);
+            const paid = transactions.filter(t => t.type === 'paid').reduce((sum, t) => sum + t.amount, 0);
+            document.getElementById('totalReceived').textContent = `₹${received.toLocaleString()}`;
+            document.getElementById('totalPaid').textContent = `₹${paid.toLocaleString()}`;
+        }
+
+        // PWA Service Worker
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('data:text/javascript;base64,' + btoa(`
+                self.addEventListener('install', e => { self.skipWaiting(); });
+                self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
+                self.addEventListener('fetch', e => { e.respondWith(fetch(e.request)); });
+            `));
+        }
+    </script>
+</body>
+</html>
