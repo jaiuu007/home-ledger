@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simple Ledger PWA</title>
+    <title>Family Ledger PWA</title>
     
     <!-- PWA Manifest -->
     <link rel="manifest" href="data:application/manifest+json,{
-        'name': 'Simple Ledger',
-        'short_name': 'Ledger',
+        'name': 'Family Ledger',
+        'short_name': 'FamilyLedger',
         'start_url': '.',
         'display': 'standalone',
         'background_color': '#ffffff',
@@ -22,9 +22,9 @@
     
     <meta name="theme-color" content="#4CAF50">
     
-    <!-- Firebase SDK -->
+    <!-- Firebase SDK - Using Realtime Database for instant sync -->
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
     
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -37,13 +37,15 @@
         h1 { text-align: center; color: #333; margin-bottom: 2rem; font-size: clamp(1.5rem, 5vw, 2.5rem); }
         
         .cloud-status {
-            position: fixed; top: 20px; right: 20px; width: 40px; height: 40px;
-            border-radius: 50%; display: flex; align-items: center; justify-content: center;
-            font-size: 1rem; z-index: 10000; cursor: default; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            position: fixed; top: 20px; right: 20px; width: 50px; height: 50px;
+            border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 0.8rem; z-index: 10000; cursor: default; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            line-height: 1;
         }
         .cloud-synced { background: #4CAF50; color: white; }
         .cloud-syncing { background: #FF9800; color: white; animation: pulse 1.5s infinite; }
         .cloud-error { background: #f44336; color: white; }
+        .device-count { font-size: 0.7rem; margin-top: 2px; }
         @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
         
         .edit-form { 
@@ -111,6 +113,7 @@
         .trans-amount { flex: 1; text-align: right; font-weight: bold; }
         .received { color: #4CAF50; }
         .paid { color: #f44336; }
+        .sync-indicator { font-size: 0.7rem; color: #4CAF50; margin-left: 5px; }
         
         .pencil-icon {
             width: 28px; height: 28px; background: #2196F3; 
@@ -132,12 +135,13 @@
         }
         
         .empty { text-align: center; padding: 2rem; color: #888; }
+        .online-indicator { position: fixed; bottom: 20px; right: 20px; background: #4CAF50; color: white; padding: 0.5rem 1rem; border-radius: 20px; font-size: 0.8rem; }
         
         @media (max-width: 480px) { 
             .trans-item { flex-direction: column; gap: 0.5rem; text-align: left; align-items: flex-start; }
             .trans-amount { text-align: left; }
             .stats { grid-template-columns: 1fr; }
-            .cloud-status { top: 15px; right: 15px; width: 35px; height: 35px; font-size: 0.9rem; }
+            .cloud-status { top: 15px; right: 15px; width: 45px; height: 45px; font-size: 0.75rem; }
             .pencil-icon { width: 32px; height: 32px; font-size: 16px; }
             .save-edit, .cancel-edit, .delete-btn { display: block; width: 100%; margin: 0.25rem 0; }
         }
@@ -145,9 +149,12 @@
 </head>
 <body>
     <div class="container">
-        <h1>💰 Simple Ledger</h1>
+        <h1>👨‍👩‍👧‍👦 Family Ledger</h1>
         
-        <div class="cloud-status cloud-synced" id="cloudStatus">☁️</div>
+        <div class="cloud-status cloud-synced" id="cloudStatus">
+            <div>☁️</div>
+            <div class="device-count" id="deviceCount">1</div>
+        </div>
         
         <div class="stats">
             <div class="stat-card">
@@ -230,7 +237,7 @@
         <button onclick="addTransaction()">➕ Add Transaction</button>
 
         <div class="transactions">
-            <div class="trans-header">📋 Recent Transactions</div>
+            <div class="trans-header">📋 Family Transactions <span class="sync-indicator" id="syncIndicator">Synced</span></div>
             <div id="transactionList"></div>
         </div>
     </div>
@@ -239,6 +246,7 @@
         const firebaseConfig = {
             apiKey: "AIzaSyAWV78s0KMFCCSy8VTDf8P8Vjz1MYzoSfQ",
             authDomain: "ledger-for-home.firebaseapp.com",
+            databaseURL: "https://ledger-for-home-default-rtdb.asia-south1.firebasedatabase.app/",
             projectId: "ledger-for-home",
             storageBucket: "ledger-for-home.firebasestorage.app",
             messagingSenderId: "729078134966",
@@ -246,17 +254,19 @@
         };
 
         firebase.initializeApp(firebaseConfig);
-        const db = firebase.firestore();
-
-        // SINGLE FAMILY LEDGER DOCUMENT
-        const FAMILY_LEDGER_ID = 'family_ledger_main';
-        const docRef = db.collection('ledgers').doc(FAMILY_LEDGER_ID);[web:86]
-
-        let transactions = JSON.parse(localStorage.getItem('ledgerTransactions')) || [];
+        const db = firebase.database();
+        
+        // SINGLE FAMILY LEDGER - Shared across all devices
+        const familyLedgerRef = db.ref('family_ledger/transactions');
+        const onlineRef = db.ref('family_ledger/online');
+        
+        let transactions = [];
         let editingId = null;
         let deleteConfirmMode = false;
-        let unsubscribe = null;
+        let currentDeviceId = 'device_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
+        let isOnline = navigator.onLine;
 
+        // Set default datetime for new form
         function setDefaultDateTime() {
             const now = new Date();
             const year = now.getFullYear();
@@ -264,60 +274,49 @@
             const day = String(now.getDate()).padStart(2, '0');
             const hours = String(now.getHours()).padStart(2, '0');
             const minutes = String(now.getMinutes()).padStart(2, '0');
-            const input = document.getElementById('dateTime');
-            if (input) input.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+            document.getElementById('dateTime').value = `${year}-${month}-${day}T${hours}:${minutes}`;
         }
 
-        // Normalize local data
-        function normalizeTransactions(arr) {
-            return arr.map(t => ({
-                ...t,
-                editCount: t.editCount || 0,
-                paymentType: t.paymentType || 'Cash',
-                fullDateTime: t.fullDateTime || new Date().toISOString(),
-                date: t.date || new Date(t.fullDateTime || Date.now()).toLocaleDateString('en-IN')
-            }));
-        }
-
-        transactions = normalizeTransactions(transactions);
-        localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
-        setDefaultDateTime();
-
-        function updateCloudStatus(status) {
+        function updateCloudStatus(deviceCount = 1, status = 'synced') {
             const el = document.getElementById('cloudStatus');
+            const countEl = document.getElementById('deviceCount');
             el.className = `cloud-status cloud-${status}`;
-            el.innerHTML = status === 'synced' ? '☁️' : status === 'syncing' ? '⏳' : '⚠️';
+            countEl.textContent = deviceCount;
+            
+            const statusEl = document.getElementById('syncIndicator');
+            statusEl.textContent = status === 'synced' ? 'Synced' : status === 'syncing' ? 'Syncing...' : 'Error';
         }
 
-        async function syncToCloud() {
-            updateCloudStatus('syncing');
-            try {
-                await docRef.set({
-                    transactions,
-                    lastSync: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true }); // upsert shared doc[web:79][web:90]
-                updateCloudStatus('synced');
-            } catch (error) {
-                console.error('Cloud sync failed:', error);
-                updateCloudStatus('error');
+        // REAL-TIME LISTENER - Updates ALL devices instantly
+        familyLedgerRef.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                transactions = Object.values(data).sort((a, b) => new Date(b.fullDateTime) - new Date(a.fullDateTime));
+            } else {
+                transactions = [];
             }
-        }
+            render();
+            updateCloudStatus(1, 'synced');
+        });
 
-        function startRealtimeListener() {
-            if (unsubscribe) return;
-            unsubscribe = docRef.onSnapshot((snap) => {
-                if (!snap.exists) return;
-                const data = snap.data();
-                if (!data.transactions) return;
+        // Track online devices count
+        onlineRef.on('value', (snapshot) => {
+            const onlineDevices = snapshot.val() || {};
+            const deviceCount = Object.keys(onlineDevices).length;
+            updateCloudStatus(deviceCount, 'synced');
+        });
 
-                // Replace local view with cloud data
-                transactions = normalizeTransactions(data.transactions);
-                localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
-                render();
-            }, (error) => {
-                console.error('Realtime listener error', error);
+        // Register this device as online
+        onlineRef.child(currentDeviceId).set(true).then(() => {
+            window.addEventListener('online', () => {
+                onlineRef.child(currentDeviceId).set(true);
+                isOnline = true;
             });
-        }[web:74][web:87]
+            window.addEventListener('offline', () => {
+                onlineRef.child(currentDeviceId).remove();
+                isOnline = false;
+            });
+        });
 
         function toggleDeleteConfirm() {
             if (deleteConfirmMode) {
@@ -337,10 +336,14 @@
         }
 
         function deleteTransaction() {
-            transactions = transactions.filter(t => t.id !== editingId);
-            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
-            render();
-            syncToCloud();
+            if (!editingId) return;
+            
+            updateCloudStatus(1, 'syncing');
+            familyLedgerRef.child(editingId).remove().then(() => {
+                updateCloudStatus(1, 'synced');
+            }).catch(() => {
+                updateCloudStatus(1, 'error');
+            });
             cancelEdit();
         }
 
@@ -354,7 +357,7 @@
             document.getElementById('editAmount').value = trans.amount;
             document.getElementById('editRecipient').value = trans.recipient;
             document.getElementById('editPaymentType').value = trans.paymentType;
-            document.getElementById('editDateTime').value = trans.fullDateTime.slice(0,16);
+            document.getElementById('editDateTime').value = trans.fullDateTime.slice(0, 16);
             document.getElementById('editForm').classList.add('active');
             document.getElementById('deleteConfirmSection').style.display = 'none';
             document.getElementById('deleteBtn').textContent = '🗑️ Delete';
@@ -364,6 +367,7 @@
 
         function saveEdit() {
             if (deleteConfirmMode) return;
+            
             if (!editingId) return;
             
             const trans = transactions.find(t => t.id === editingId);
@@ -379,17 +383,27 @@
                 return;
             }
             
-            trans.type = document.getElementById('editType').value;
-            trans.amount = newAmount;
-            trans.recipient = newRecipient;
-            trans.paymentType = newPaymentType;
-            trans.fullDateTime = newDateTime;
-            trans.date = new Date(newDateTime).toLocaleDateString('en-IN');
-            trans.editCount = (trans.editCount || 0) + 1;
+            updateCloudStatus(1, 'syncing');
             
-            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
-            render();
-            syncToCloud();
+            const updatedTransaction = {
+                ...trans,
+                type: document.getElementById('editType').value,
+                amount: newAmount,
+                recipient: newRecipient,
+                paymentType: newPaymentType,
+                fullDateTime: newDateTime,
+                date: new Date(newDateTime).toLocaleDateString('en-IN'),
+                editCount: (trans.editCount || 0) + 1,
+                lastEditedBy: currentDeviceId,
+                lastEditedAt: Date.now()
+            };
+            
+            familyLedgerRef.child(editingId).set(updatedTransaction).then(() => {
+                updateCloudStatus(1, 'synced');
+            }).catch(() => {
+                updateCloudStatus(1, 'error');
+            });
+            
             cancelEdit();
         }
 
@@ -402,7 +416,7 @@
             document.getElementById('deleteBtn').classList.remove('del-confirmed');
         }
 
-        async function addTransaction() {
+        function addTransaction() {
             const type = document.getElementById('type').value;
             const amount = parseFloat(document.getElementById('amount').value);
             const recipient = document.getElementById('recipient').value.trim();
@@ -414,27 +428,30 @@
                 return;
             }
 
+            updateCloudStatus(1, 'syncing');
+            
             const transaction = {
-                id: Date.now(),
-                type,
-                amount,
-                recipient,
-                paymentType,
+                id: Date.now().toString(),
+                type, amount, recipient, paymentType, 
                 fullDateTime: dateTime,
                 date: new Date(dateTime).toLocaleDateString('en-IN'),
-                editCount: 0
+                editCount: 0,
+                createdBy: currentDeviceId,
+                createdAt: Date.now()
             };
 
-            transactions.unshift(transaction);
-            localStorage.setItem('ledgerTransactions', JSON.stringify(transactions));
-            render();
-            await syncToCloud();
-            
-            document.getElementById('amount').value = '';
-            document.getElementById('recipient').value = '';
-            document.getElementById('paymentType').value = 'Cash';
-            setDefaultDateTime();
-            document.getElementById('suggestions').style.display = 'none';
+            familyLedgerRef.child(transaction.id).set(transaction).then(() => {
+                updateCloudStatus(1, 'synced');
+                
+                // Clear form
+                document.getElementById('amount').value = '';
+                document.getElementById('recipient').value = '';
+                document.getElementById('paymentType').value = 'Cash';
+                setDefaultDateTime();
+                document.getElementById('suggestions').style.display = 'none';
+            }).catch(() => {
+                updateCloudStatus(1, 'error');
+            });
         }
 
         function getUniqueRecipients() {
@@ -475,18 +492,18 @@
             updateStats();
             const list = document.getElementById('transactionList');
             if (transactions.length === 0) {
-                list.innerHTML = '<div class="empty">No transactions yet. Add one above!</div>';
+                list.innerHTML = '<div class="empty">No family transactions yet. Add one above!</div>';
                 return;
             }
             
             list.innerHTML = transactions.map(t => `
-                <div class="trans-item">
+                <div class="trans-item" onclick="if(event.target.classList.contains('pencil-icon') === false) startEdit('${t.id}')">
                     <div class="trans-date">${t.date}</div>
                     <div class="trans-name">${t.recipient}</div>
                     <div class="trans-payment">${t.paymentType}</div>
                     <div class="trans-amount ${t.type}">${t.type === 'received' ? '+' : '-' }₹${t.amount.toLocaleString()}</div>
                     ${t.editCount < 3 ? 
-                        `<div class="pencil-icon" onclick="event.stopPropagation(); startEdit(${t.id})" title="Edit (${3-t.editCount} left)">✏️
+                        `<div class="pencil-icon" onclick="event.stopPropagation(); startEdit('${t.id}')" title="Edit (${3-t.editCount} left)">✏️
                             ${t.editCount > 0 ? `<div class="edit-count">${t.editCount}</div>` : ''}
                         </div>` : 
                         `<div class="pencil-icon disabled" title="Max 3 edits reached">🔒</div>`
@@ -528,9 +545,8 @@
             `));
         }
 
-        // Initial load: render cached, then start realtime listener
-        render();
-        startRealtimeListener();
+        // Initialize
+        setDefaultDateTime();
     </script>
 </body>
 </html>
